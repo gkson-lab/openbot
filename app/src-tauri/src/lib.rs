@@ -3,6 +3,7 @@
 // The shell starts the engine with a fresh token on a free port, then hands it the keys kept in the system keychain,
 // one JSON line each on its standard input. It saves any key the engine asks it to keep, and tells the interface
 // where the engine listens. When the shell goes away, the engine's input closes and the engine stops too.
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -81,6 +82,57 @@ mod keychain {
     }
 }
 
+/// Work for the keychain. The keychain can be slow, or wait for the user to unlock it, so one thread of its own does
+/// this work, one job at a time and in order, and the window and the engine's output never wait for it.
+enum Job {
+    /// Hand the keys in the keychain to the engine of this run.
+    Load(u64),
+    /// Keep a key, or forget it when the value is None.
+    Store(String, Option<String>),
+}
+
+struct Keeper(Mutex<Sender<Job>>);
+
+impl Keeper {
+    fn start(app: AppHandle) -> Self {
+        let (tx, rx) = channel::<Job>();
+        std::thread::spawn(move || {
+            for job in rx {
+                match job {
+                    Job::Load(run) => {
+                        let lines: Vec<String> = keychain::names()
+                            .into_iter()
+                            .filter_map(|name| keychain::get(&name).map(|value| format!("{}\n", json!({ "secret": name, "value": value }))))
+                            .collect();
+                        let state = app.state::<Shared>();
+                        let mut s = state.lock().unwrap();
+                        if s.run != run {
+                            continue;
+                        }
+                        let Some(child) = s.child.as_mut() else { continue };
+                        for line in lines {
+                            if let Err(e) = child.write(line.as_bytes()) {
+                                eprintln!("openbot: couldn't hand the engine its keys: {e}");
+                                break;
+                            }
+                        }
+                    }
+                    Job::Store(name, value) => {
+                        if let Err(e) = keychain::set(&name, value.as_deref()) {
+                            eprintln!("openbot: couldn't keep the key {name} in the system keychain: {e}");
+                        }
+                    }
+                }
+            }
+        });
+        Keeper(Mutex::new(tx))
+    }
+
+    fn send(app: &AppHandle, job: Job) {
+        let _ = app.state::<Keeper>().0.lock().unwrap().send(job);
+    }
+}
+
 /// 32 random bytes as hex: the engine refuses any request without it.
 fn new_token() -> String {
     rand::random::<[u8; 32]>().iter().map(|b| format!("{b:02x}")).collect()
@@ -89,23 +141,16 @@ fn new_token() -> String {
 /// Starts the engine, replacing one that is already running.
 fn start(app: &AppHandle) -> Result<(), String> {
     let token = new_token();
-    let (mut events, mut child) = app
+    let (mut events, child) = app
         .shell()
         .sidecar("openbot-engine")
         .map_err(|e| e.to_string())?
-        .args(["--port", "0", "--token", &token])
+        .args(["--port", "0"])
+        // In the environment rather than the arguments: any account on the PC can list a program's arguments,
+        // but only the same user can read its environment.
+        .env("OPENBOT_TOKEN", &token)
         .spawn()
         .map_err(|e| e.to_string())?;
-
-    for name in keychain::names() {
-        if let Some(value) = keychain::get(&name) {
-            let line = format!("{}\n", json!({ "secret": name, "value": value }));
-            if let Err(e) = child.write(line.as_bytes()) {
-                eprintln!("openbot: couldn't hand the engine its keys: {e}");
-                break;
-            }
-        }
-    }
 
     let run = {
         let state = app.state::<Shared>();
@@ -121,6 +166,7 @@ fn start(app: &AppHandle) -> Result<(), String> {
         s.error = None;
         s.run
     };
+    Keeper::send(app, Job::Load(run));
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -182,9 +228,8 @@ fn on_line(app: &AppHandle, run: u64, line: &str) {
         if name.is_empty() || name == keychain::INDEX {
             return;
         }
-        if let Err(e) = keychain::set(name, store.get("value").and_then(Value::as_str)) {
-            eprintln!("openbot: couldn't keep the key {name} in the system keychain: {e}");
-        }
+        let value = store.get("value").and_then(Value::as_str).map(str::to_string);
+        Keeper::send(app, Job::Store(name.to_string(), value));
     }
 }
 
@@ -219,6 +264,7 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![engine_info, restart_engine, save_text])
         .setup(|app| {
+            app.manage(Keeper::start(app.handle().clone()));
             if let Err(e) = start(app.handle()) {
                 app.state::<Shared>().lock().unwrap().error = Some(format!("The engine couldn't start: {e}"));
             }
