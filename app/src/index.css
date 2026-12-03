@@ -1,0 +1,316 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/bricolage-grotesque';
+
+/* Colors come from the theme variables below, so every utility follows Dark and Light. See DESIGN.md. */
+@theme {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-allow: #3ccf91;
+  --color-ask: #ffb547;
+  --color-deny: #ff5a5f;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-display: 'Bricolage Grotesque Variable', 'Geist Variable', system-ui, sans-serif;
+  --radius-chip: 6px;
+  --radius-ctl: 10px;
+  --radius-card: 16px;
+  --radius-composer: 24px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root,
+:root[data-theme='dark'] {
+  --bg: #08090c;
+  --surface: #0e1015;
+  --surface-2: #161920;
+  --raised: #1b1f27;
+  --ink: #eef1f6;
+  --muted: #8b93a5;
+  --faint: #5d6476;
+  --line: rgb(238 241 246 / 0.12);
+  --line-2: rgb(238 241 246 / 0.22);
+  --accent: #4466ff;
+  --accent-ink: #ffffff;
+  --accent-text: #8199ff;
+  --shadow: 0 18px 50px -18px rgb(0 0 0 / 0.75), 0 2px 8px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --bg: #ecf0f6;
+  --surface: #ffffff;
+  --surface-2: #f4f6fa;
+  --raised: #ffffff;
+  --ink: #0b0e15;
+  --muted: #5a6275;
+  --faint: #8a91a1;
+  --line: rgb(11 14 21 / 0.14);
+  --line-2: rgb(11 14 21 / 0.24);
+  --accent: #3355ee;
+  --accent-ink: #ffffff;
+  --accent-text: #2c48d6;
+  --shadow: 0 18px 50px -20px rgb(20 30 60 / 0.35), 0 2px 8px rgb(20 30 60 / 0.08);
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+
+/* Thin scrollbars that keep out of the way. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+.shadow-float {
+  box-shadow: var(--shadow);
+}
+
+/* ---------- motion (off with reduced motion) ---------- */
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.breathe {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.rise {
+  animation: rise 140ms var(--ease-out) both;
+}
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+.bot-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.2s infinite;
+}
+.bot-eye.r {
+  animation-delay: 0.04s;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.caret::after {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--accent-text);
+  animation: caret 1s steps(1) infinite;
+}
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-motion='system'] *,
+  [data-motion='system'] *::before,
+  [data-motion='system'] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- answers (Markdown) ---------- */
+
+.prose-ob {
+  overflow-wrap: anywhere;
+}
+.prose-ob > * + * {
+  margin-top: 0.75em;
+}
+.prose-ob h1,
+.prose-ob h2,
+.prose-ob h3 {
+  font-weight: 650;
+  line-height: 1.3;
+  margin-top: 1.2em;
+}
+.prose-ob h1 {
+  font-size: 1.35em;
+}
+.prose-ob h2 {
+  font-size: 1.18em;
+}
+.prose-ob h3 {
+  font-size: 1.05em;
+}
+.prose-ob ul,
+.prose-ob ol {
+  padding-left: 1.4em;
+}
+.prose-ob ul {
+  list-style: disc;
+}
+.prose-ob ol {
+  list-style: decimal;
+}
+.prose-ob li + li {
+  margin-top: 0.25em;
+}
+.prose-ob a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent);
+}
+.prose-ob strong {
+  font-weight: 650;
+}
+.prose-ob blockquote {
+  border-left: 2px solid var(--line-2);
+  padding-left: 0.9em;
+  color: var(--muted);
+}
+.prose-ob :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.08em 0.35em;
+}
+.prose-ob table {
+  border-collapse: collapse;
+  font-size: 0.94em;
+  display: block;
+  overflow-x: auto;
+}
+.prose-ob th,
+.prose-ob td {
+  border: 1px solid var(--line);
+  padding: 0.35em 0.7em;
+  text-align: left;
+}
+.prose-ob th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.prose-ob hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.prose-ob sup.cite a {
+  font-family: var(--font-mono);
+  font-size: 0.72em;
+  text-decoration: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 4px;
+  padding: 0 0.3em;
+  margin: 0 1px;
+}
+
+/* Code highlighting (highlight.js classes), in the palette. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--faint);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-type {
+  color: #8199ff;
+}
+.hljs-string,
+.hljs-attr,
+.hljs-symbol,
+.hljs-template-tag {
+  color: #3ccf91;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-params {
+  color: #ffb547;
+}
+.hljs-title,
+.hljs-section,
+.hljs-function {
+  color: #c7a6ff;
+}
+.hljs-meta,
+.hljs-doctag {
+  color: #ff8a7a;
+}
+:root[data-theme='light'] .hljs-keyword,
+:root[data-theme='light'] .hljs-built_in,
+:root[data-theme='light'] .hljs-type {
+  color: #2c48d6;
+}
+:root[data-theme='light'] .hljs-string,
+:root[data-theme='light'] .hljs-attr {
+  color: #0d8a5a;
+}
+:root[data-theme='light'] .hljs-number,
+:root[data-theme='light'] .hljs-literal {
+  color: #b06a00;
+}
+:root[data-theme='light'] .hljs-title,
+:root[data-theme='light'] .hljs-function {
+  color: #7a3fd6;
+}
