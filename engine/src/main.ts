@@ -1,0 +1,70 @@
+// Starts the engine. The desktop app runs it as a sidecar:
+//
+//   openbot-engine --port 0 --token <random> --data <app data folder>
+//
+// and talks to it over http://127.0.0.1:<port> with that token. The engine prints one line when it is ready:
+//
+//   OPENBOT {"ready":true,"port":51234,"version":"0.1.0"}
+//
+// Keys arrive on standard input, one JSON line each ({"secret":"openai","value":"sk-..."}). When the engine needs the
+// app to keep a secret in the OS keychain (a connector's sign-in), it prints OPENBOT {"store":{"secret":...,"value":...}}.
+// Run on its own for development: bun src/main.ts --port 8787 --token dev (keys then come from OPENAI_API_KEY and the like).
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Engine, VERSION } from './engine.ts';
+import { Secrets } from './secrets.ts';
+import { serve } from './server.ts';
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  if (i >= 0) return process.argv[i + 1];
+  return process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+}
+
+export function defaultDataDir(): string {
+  if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'openbot');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'openbot');
+  return join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'openbot');
+}
+
+const say = (o: object) => process.stdout.write(`OPENBOT ${JSON.stringify(o)}\n`);
+
+const dataDir = arg('data') ?? defaultDataDir();
+mkdirSync(join(dataDir, 'config'), { recursive: true });
+const port = Number(arg('port') ?? 0);
+const given = arg('token') ?? process.env.OPENBOT_TOKEN;
+const token = given ?? randomBytes(24).toString('base64url');
+
+const secrets = Secrets.fromEnv();
+const engine = new Engine({ dataDir, secrets, persist: (name, value) => say({ store: { secret: name, value } }) });
+const server = serve(engine, { port, token });
+engine.port = server.port ?? port;
+
+// Keys from the app. When the app goes away its end of the pipe closes, and the engine goes with it.
+if (!process.stdin.isTTY) {
+  const lines = createInterface({ input: process.stdin });
+  lines.on('line', (line) => {
+    if (line.trim()) secrets.applyLine(line);
+  });
+  lines.on('close', () => {
+    if (process.env.OPENBOT_KEEP_ALIVE !== '1') void shutdown();
+  });
+}
+
+let closing = false;
+async function shutdown(): Promise<void> {
+  if (closing) return;
+  closing = true;
+  await server.stop(true);
+  await engine.close().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());
+
+await engine.start();
+say({ ready: true, port: engine.port, version: VERSION });
+if (!given) console.error(`openbot engine on http://127.0.0.1:${engine.port} (token ${token})`);
