@@ -119,7 +119,8 @@ export class Gateway {
     const started = Date.now();
     for (let attempt = 0; ; attempt++) {
       const r: ChatRequest = {
-        baseUrl: p.base_url,
+        // Ollama's address can change while openbot runs (another PC on your tailnet, set in Models).
+        baseUrl: name === 'ollama' ? `${this.d.ollama.base}/v1` : p.base_url,
         apiKey,
         api: p.api,
         model: id,
