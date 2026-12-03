@@ -17,7 +17,7 @@ import { THINK } from './types.ts';
 import { KEY_SECRET, RemoteControl } from './remote.ts';
 import { findOllama, testOllama } from './tailscale.ts';
 import { InputError } from './util.ts';
-import type { WebFiles } from './web.ts';
+import { serveWeb, type WebFiles } from './web.ts';
 
 export const ORIGINS = ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost', 'http://localhost:1420', 'http://127.0.0.1:1420'];
 
@@ -489,6 +489,8 @@ export interface ServeOptions {
   web?: WebFiles | null;
   /** Where remote access listens instead of this PC's Tailscale address (tests). */
   remoteHostname?: string;
+  /** Also serve the app's pages on this PC, with the API under /api: openbot in a browser, no desktop shell. */
+  pages?: boolean;
 }
 
 export interface HandlerOptions {
@@ -497,6 +499,8 @@ export interface HandlerOptions {
   origins?: string[];
   /** Answering another device on the tailnet: same-origin requests only, and no open or local routes. */
   remote?: boolean;
+  /** Also accept requests from the API's own address (the app's pages served next to it). */
+  sameOrigin?: boolean;
 }
 
 /** Answers one API request. `path` replaces the URL's path (remote access serves the API under /api). */
@@ -525,12 +529,12 @@ export function handler(engine: Engine, o: HandlerOptions, table: Route[] = rout
     const pathname = path ?? url.pathname;
     const origin = req.headers.get('origin');
     let cors: Record<string, string> = {};
-    if (o.remote) {
-      // The app's pages and the API share one address, so a browser's request has the page's own origin.
-      if (origin && !sameHost(origin, url)) return new Response('Origin not allowed', { status: 403 });
-    } else {
-      cors = origin && origins.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
-      if (origin && !cors['access-control-allow-origin']) return new Response('Origin not allowed', { status: 403 });
+    if (origin) {
+      // Where the app's pages and the API share one address, a browser's request carries the page's own origin.
+      const same = (o.remote || o.sameOrigin) && sameHost(origin, url);
+      const listed = !o.remote && origins.includes(origin);
+      if (!same && !listed) return new Response('Origin not allowed', { status: 403 });
+      if (listed) cors = { 'access-control-allow-origin': origin, vary: 'origin' };
     }
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' } });
@@ -560,8 +564,17 @@ export function handler(engine: Engine, o: HandlerOptions, table: Route[] = rout
 /** Serves the API on this PC, and sets up remote access (engine.remote) to serve it over Tailscale when switched on. */
 export function serve(engine: Engine, o: ServeOptions) {
   const table = routes(engine);
-  const local = handler(engine, o, table);
+  const local = handler(engine, { ...o, sameOrigin: o.pages }, table);
   const overTailnet = handler(engine, { token: () => engine.secrets.get(KEY_SECRET), remote: true }, table);
   engine.remote = new RemoteControl({ engine, api: (req, path) => overTailnet(req, path), web: o.web ?? null, hostname: o.remoteHostname });
-  return Bun.serve({ port: o.port, hostname: o.hostname ?? '127.0.0.1', idleTimeout: 0, fetch: (req) => local(req) });
+  const withPages = async (req: Request) => {
+    const url = new URL(req.url);
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return local(req, url.pathname.slice(4) || '/');
+    // The OAuth sign-in comes back to the API's own address.
+    if (url.pathname === '/oauth/callback') return local(req);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return new Response('Open openbot at http://127.0.0.1', { status: 421 });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
+    return serveWeb(o.web ?? null, url.pathname);
+  };
+  return Bun.serve({ port: o.port, hostname: o.hostname ?? '127.0.0.1', idleTimeout: 0, fetch: o.pages ? withPages : (req) => local(req) });
 }
