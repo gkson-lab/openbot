@@ -4,20 +4,39 @@ import { listen } from '@tauri-apps/api/event';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+/** The engine served these pages itself: the start scripts' browser mode, or another device over Tailscale. The API
+ *  is then on the same address, under /api, and needs the key the page was opened with (#key=...). */
+export const webMode = !inTauri && !import.meta.env.DEV;
+
+const KEY = 'openbot.key';
+
+/** Keeps the key from the address (#key=...) and takes it out of the address bar and history. */
+export function takeKeyFromUrl(): void {
+  if (!webMode) return;
+  const m = /[#&]key=([\w-]+)/.exec(location.hash);
+  if (!m) return;
+  localStorage.setItem(KEY, m[1]!);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+export const saveKey = (key: string | null) => (key ? localStorage.setItem(KEY, key.trim()) : localStorage.removeItem(KEY));
+
 export interface EngineInfo {
-  port: number;
+  /** The API's address, like http://127.0.0.1:51234. */
+  base: string;
   token: string;
   ready: boolean;
   error?: string | null;
 }
 
-/** Where the engine listens. In the app the shell starts it; in a browser it is whatever VITE_ENGINE_URL says. */
+/** Where the engine listens. In the app the shell starts it; in development it is whatever VITE_ENGINE_URL says. */
 export async function engineInfo(): Promise<EngineInfo> {
+  if (webMode) return { base: `${location.origin}/api`, token: localStorage.getItem(KEY) ?? '', ready: true };
   if (!inTauri) {
     const url = new URL(import.meta.env.VITE_ENGINE_URL ?? 'http://127.0.0.1:8787');
-    return { port: Number(url.port), token: import.meta.env.VITE_ENGINE_TOKEN ?? 'dev', ready: true };
+    return { base: url.origin, token: import.meta.env.VITE_ENGINE_TOKEN ?? 'dev', ready: true };
   }
-  return invoke<EngineInfo>('engine_info');
+  const i = await invoke<{ port: number; token: string; ready: boolean; error?: string | null }>('engine_info');
+  return { base: `http://127.0.0.1:${i.port}`, token: i.token, ready: i.ready && !!i.port, error: i.error };
 }
 
 export function onEngine(event: 'engine-ready' | 'engine-exit', f: (payload: unknown) => void): () => void {
@@ -35,10 +54,10 @@ export async function restartEngine(): Promise<void> {
   if (inTauri) await invoke('restart_engine');
 }
 
-/** Keeps a key in the OS keychain (the app) and hands it to the engine. In a browser it goes to the engine only. */
+/** Hands a key to the engine, which asks the desktop app (or, in browser mode, the OS directly) to keep it in the
+ *  OS keychain. */
 export async function setSecret(name: string, value: string | null, put: (name: string, value: string | null) => Promise<void>): Promise<void> {
-  if (inTauri) await invoke('set_secret', { name, value });
-  else await put(name, value);
+  await put(name, value);
 }
 
 export async function pickFolder(): Promise<string | null> {

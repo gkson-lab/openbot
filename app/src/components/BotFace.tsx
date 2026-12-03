@@ -1,6 +1,6 @@
 // An agent's face: the website's glossy bot, drawn as layered SVG from the five fields of a role's look (body, eyes,
-// accent, finish, gear). It blinks every few seconds and winks when hovered; the big one on the empty screen turns
-// a little toward the cursor. Reduced motion stops all of that.
+// accent, finish, gear). Every face winks when hovered; only the big one on the empty screen blinks on its own and
+// turns a little toward the cursor, so a screen full of agents stays still. Reduced motion stops all of that.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { Look } from '../lib/types.ts';
 import { shade } from './icons.tsx';
@@ -51,7 +51,7 @@ export function BotFace({ look, size = 28, className, tilt = false, style, title
       viewBox="0 0 120 112"
       width={size}
       height={(size * 112) / 120}
-      className={className}
+      className={[className, tilt && 'bot-live'].filter(Boolean).join(' ') || undefined}
       style={{ transition: 'transform 300ms var(--ease-out)', overflow: 'visible', ...style }}
       onPointerEnter={() => {
         setWink(true);

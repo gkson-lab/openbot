@@ -1,5 +1,5 @@
 // Talking to the engine: JSON requests, and server-sent event streams for answers and downloads.
-import { engineInfo } from './tauri.ts';
+import { engineInfo, webMode } from './tauri.ts';
 import type { EngineEvent } from './types.ts';
 
 let base = '';
@@ -20,15 +20,19 @@ export async function connect(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     const info = await engineInfo().catch(() => null);
     if (info?.error) throw new Error(info.error);
-    if (info?.ready && info.port) {
-      base = `http://127.0.0.1:${info.port}`;
+    if (info?.ready && info.base) {
+      base = info.base;
       token = info.token;
+      let status = 0;
       try {
         const r = await fetch(`${base}/health`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
         if (r.ok) return;
+        status = r.status;
       } catch {
         /* not yet */
       }
+      // Opened in a browser without the right key: this device has to pair.
+      if (status === 401 && webMode) throw new ApiError('This device needs openbot’s access key.', 401);
     }
     if (attempt > 120) throw new Error('The engine did not start. Restart openbot; if it keeps happening, see the log in Settings.');
     await new Promise((r) => setTimeout(r, attempt < 10 ? 250 : 1000));
