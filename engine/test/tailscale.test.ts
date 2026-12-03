@@ -284,3 +284,28 @@ describe('remote access and another PC’s Ollama', () => {
     ]);
   });
 });
+
+describe('browser mode (the start scripts)', () => {
+  test('serves the app and the API from one address on this PC', async () => {
+    const fake = fakeOllama();
+    const engine = testEngine(fake);
+    const pages: WebFiles = new Map([['/index.html', new TextEncoder().encode('<!doctype html><title>openbot</title>')]]);
+    const server = serve(engine, { port: 0, token: 't0k3n', web: pages, pages: true });
+    const at = `http://127.0.0.1:${server.port}`;
+    try {
+      expect(await (await fetch(`${at}/`)).text()).toContain('<title>openbot');
+      expect((await fetch(`${at}/api/health`)).status).toBe(401);
+      const auth = { authorization: 'Bearer t0k3n', 'content-type': 'application/json' };
+      expect((await fetch(`${at}/api/health`, { headers: auth })).status).toBe(200);
+      expect((await fetch(`${at}/api/chats`, { method: 'POST', headers: { ...auth, origin: at }, body: '{}' })).status).toBe(201);
+      expect((await fetch(`${at}/api/chats`, { method: 'POST', headers: { ...auth, origin: 'https://evil.example' }, body: '{}' })).status).toBe(403);
+      // Local-only routes work here: this is the PC running openbot.
+      expect((await fetch(`${at}/api/remote`, { headers: auth })).status).toBe(200);
+      expect((await fetch(`${at}/chats`, { method: 'POST', headers: auth, body: '{}' })).status).toBe(405);
+    } finally {
+      await server.stop(true);
+      await engine.close();
+      fake.stop();
+    }
+  });
+});
