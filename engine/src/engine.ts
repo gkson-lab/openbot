@@ -17,6 +17,8 @@ import { Connectors } from './tools/mcp.ts';
 import { shellTool } from './tools/shell.ts';
 import type { Tool } from './tools/types.ts';
 import { webFetch, webSearch, type WebDeps } from './tools/web.ts';
+import type { RemoteControl } from './remote.ts';
+import { tailscaleStatus, type TailscaleStatus } from './tailscale.ts';
 import type { EngineEvent } from './types.ts';
 
 export const VERSION = '0.1.0';
@@ -34,7 +36,11 @@ export interface EngineOptions {
   calls?: { openai?: (r: ChatRequest) => Promise<ChatResult>; anthropic?: (r: ChatRequest) => Promise<ChatResult> };
   /** Replace the web lookups (tests). */
   web?: Partial<WebDeps>;
+  /** Replace asking the tailscale tool (tests). */
+  tailscale?: () => Promise<TailscaleStatus>;
 }
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
 
 export class Engine {
   readonly config: Config;
@@ -57,13 +63,21 @@ export class Engine {
   private builtins: Tool[];
   /** The context length the running local model actually has, when Ollama has said. */
   knownContext: number | null = null;
+  /** Using openbot from other devices over Tailscale; set up once the API is served (server.ts). */
+  remote: RemoteControl | null = null;
+  readonly fetch: typeof fetch;
+  /** Ollama's address from models.yaml: normally this PC. */
+  private readonly defaultOllama: string;
 
   constructor(private readonly o: EngineOptions) {
     this.config = new Config(o.dataDir);
     this.store = new Store(o.dataDir ? join(o.dataDir, 'openbot.db') : ':memory:');
     this.secrets = o.secrets ?? new Secrets();
-    const ollamaBase = (this.config.provider('ollama')?.base_url ?? 'http://127.0.0.1:11434/v1').replace(/\/v1\/?$/, '');
-    this.ollama = new Ollama(ollamaBase, o.fetch);
+    this.fetch = o.fetch ?? fetch;
+    this.defaultOllama = (this.config.provider('ollama')?.base_url ?? 'http://127.0.0.1:11434/v1').replace(/\/v1\/?$/, '');
+    this.ollama = new Ollama(this.defaultOllama, o.fetch);
+    const savedOllama = this.store.setting<string | null>('ollama.url', null);
+    if (savedOllama) this.setOllamaUrl(savedOllama);
     this.gateway = new Gateway({ config: this.config, secrets: this.secrets, ollama: this.ollama, call: o.calls, fetch: o.fetch });
     this.roles = new Roles({ config: this.config, store: this.store });
     this.memory = new Memory({ store: this.store, embed: this.embed });
@@ -89,7 +103,7 @@ export class Engine {
       tools: () => this.tools(),
       web: this.web,
       installed: () => this.installed(),
-      localContext: () => this.knownContext ?? (this.hardware ? chooseContext(this.hardware) : 8192),
+      localContext: () => this.knownContext ?? (this.localHardware ? chooseContext(this.localHardware) : 8192),
     });
     if (o.hardware !== undefined) this.hardware = o.hardware;
   }
@@ -100,9 +114,44 @@ export class Engine {
   }
 
   async close(): Promise<void> {
+    this.remote?.stop();
     for (const c of this.store.chats()) this.chats.stop(c.id);
     await this.connectors.close();
     this.store.close();
+  }
+
+  /** Points openbot at another Ollama (a PC with a bigger graphics card on your tailnet, say); null for this PC's. */
+  setOllamaUrl(url: string | null): void {
+    const base = (url?.trim() || this.defaultOllama).replace(/\/+$/, '').replace(/\/v1$/, '');
+    if (base === this.ollama.base) return;
+    this.ollama.base = base;
+    this.installedCache = null;
+    this.knownContext = null;
+  }
+
+  /** Whether the models run on another PC, so this PC's graphics card says nothing about what fits. */
+  get ollamaRemote(): boolean {
+    try {
+      return !LOCAL_HOSTS.has(new URL(this.ollama.base).hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  /** This PC's hardware when it runs the models; null when another PC does. */
+  get localHardware(): Hardware | null {
+    return this.ollamaRemote ? null : this.hardware;
+  }
+
+  /** Sets a secret and asks the desktop app to keep it in the OS keychain. */
+  persistSecret(name: string, value: string | null): void {
+    this.secrets.set(name, value);
+    this.o.persist?.(name, value);
+  }
+
+  /** How this PC is connected to Tailscale. */
+  tailscale(): Promise<TailscaleStatus> {
+    return (this.o.tailscale ?? tailscaleStatus)();
   }
 
   tools(): Tool[] {

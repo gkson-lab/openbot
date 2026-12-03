@@ -19,7 +19,8 @@ export interface PullProgress {
 
 export class Ollama {
   constructor(
-    readonly base: string,
+    /** Where Ollama answers, without /v1: this PC's, or another one's on your tailnet (Settings, Models). */
+    public base: string,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 

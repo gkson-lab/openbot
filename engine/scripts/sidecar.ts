@@ -3,9 +3,14 @@
 //
 //   bun scripts/sidecar.ts            for this computer
 //   bun scripts/sidecar.ts --target bun-windows-x64   to cross-compile (see `bun build --help` for targets)
-import { mkdirSync } from 'node:fs';
+//
+// Build the app first (npm run build in app/): its pages are packed into the binary as one file, web.pack, so remote
+// access over Tailscale can serve them to your other devices.
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
+import { pack } from '../src/web.ts';
 
 const TRIPLES: Record<string, string> = {
   'bun-windows-x64': 'x86_64-pc-windows-msvc',
@@ -30,5 +35,19 @@ const root = join(import.meta.dir, '..');
 const outDir = join(root, '..', 'app', 'src-tauri', 'binaries');
 mkdirSync(outDir, { recursive: true });
 const out = join(outDir, `openbot-engine-${triple}${target.includes('windows') ? '.exe' : ''}`);
-await $`bun build ${join(root, 'src', 'main.ts')} --compile --minify --target ${target} --outfile ${out}`;
-console.log(`Built ${out}`);
+const dist = join(root, '..', 'app', 'dist');
+const extra: string[] = [];
+let tmp: string | null = null;
+if (existsSync(join(dist, 'index.html'))) {
+  tmp = mkdtempSync(join(tmpdir(), 'openbot-web-'));
+  writeFileSync(join(tmp, 'web.pack'), pack(dist));
+  extra.push(join(tmp, 'web.pack'), '--loader', '.pack:file', '--asset-naming', '[name].[ext]');
+} else {
+  console.warn(`No app build in ${dist}, so remote access will have no pages to serve. Run npm run build in app/ first.`);
+}
+try {
+  await $`bun build ${join(root, 'src', 'main.ts')} ${extra} --compile --minify --target ${target} --outfile ${out}`;
+} finally {
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+}
+console.log(`Built ${out}${tmp ? ' with the app pages' : ''}`);

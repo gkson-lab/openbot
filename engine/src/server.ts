@@ -1,5 +1,7 @@
 // The local API the desktop app talks to: HTTP on 127.0.0.1, with answers and downloads streamed as server-sent
 // events. Every request needs the token the app was given at launch, so other programs on this PC can't use it.
+// The same API also answers your other devices over Tailscale when that is switched on (remote.ts): there it needs the
+// access key instead, and a few routes (marked local) only answer on this PC.
 import { timingSafeEqual } from 'node:crypto';
 import { stringify } from 'yaml';
 import { z } from 'zod';
@@ -12,7 +14,10 @@ import { SHARED } from './memory.ts';
 import { searchRegistry } from './tools/registry.ts';
 import type { EngineEvent, Think } from './types.ts';
 import { THINK } from './types.ts';
+import { KEY_SECRET, RemoteControl } from './remote.ts';
+import { findOllama, testOllama } from './tailscale.ts';
 import { InputError } from './util.ts';
+import type { WebFiles } from './web.ts';
 
 export const ORIGINS = ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost', 'http://localhost:1420', 'http://127.0.0.1:1420'];
 
@@ -37,9 +42,27 @@ const SETTINGS = {
   theme: z.enum(['dark', 'light', 'system']),
   'motion.reduced': z.boolean(),
   'secret.unlocked': z.boolean(),
+  // Another PC's Ollama, like http://100.101.102.103:11434. Empty: this PC's.
+  'ollama.url': z.string().max(300).refine((v) => v === '' || /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(v), 'Use an address like http://100.101.102.103:11434'),
+  'remote.enabled': z.boolean(),
+  'remote.port': z.number().int().min(1024).max(65535),
 } as const;
 
-type Handler = (req: Request, p: Record<string, string>, url: URL) => Promise<Response> | Response;
+/** Whether a request came from this PC or from another device on the tailnet. */
+interface Ctx {
+  remote: boolean;
+}
+type Handler = (req: Request, p: Record<string, string>, url: URL, ctx: Ctx) => Promise<Response> | Response;
+export interface Route {
+  method: string;
+  pattern: RegExp;
+  keys: string[];
+  handler: Handler;
+  /** Needs no token (the sign-in callback). Never answered over the tailnet. */
+  open?: boolean;
+  /** Only answered on this PC. */
+  local?: boolean;
+}
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const sse = (body: ReadableStream<Uint8Array>) => new Response(body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } });
@@ -84,24 +107,28 @@ interface Pull {
   controller: AbortController;
 }
 
-export function routes(engine: Engine): { method: string; pattern: RegExp; keys: string[]; handler: Handler; open?: boolean }[] {
-  const table: { method: string; pattern: RegExp; keys: string[]; handler: Handler; open?: boolean }[] = [];
-  const add = (method: string, path: string, handler: Handler, open = false) => {
+export function routes(engine: Engine): Route[] {
+  const table: Route[] = [];
+  const add = (method: string, path: string, handler: Handler, flags: { open?: boolean; local?: boolean } = {}) => {
     const keys: string[] = [];
     const pattern = new RegExp(`^${path.replace(/:(\w+)/g, (_, k: string) => (keys.push(k), '([^/]+)'))}$`);
-    table.push({ method, pattern, keys, handler, open });
+    table.push({ method, pattern, keys, handler, ...flags });
+  };
+  const remote = () => {
+    if (!engine.remote) throw new HttpError(503, 'Remote access is not set up in this engine.');
+    return engine.remote;
   };
   const pulls = new Map<string, Pull>();
   const pullView = (p: Pull) => ({ name: p.name, status: p.status, completed: p.completed, total: p.total, error: p.error, done: p.done });
 
   /* ---------- status ---------- */
 
-  add('GET', '/health', async () => {
-    const context = engine.hardware ? chooseContext(engine.hardware) : null;
-    const ollama = await engine.ollama.status(context);
+  add('GET', '/health', async (_req, _p, _url, ctx) => {
+    const hw = engine.localHardware;
+    const ollama = await engine.ollama.status(hw ? chooseContext(hw) : null);
     const loadedContext = Math.max(0, ...ollama.loaded.map((m) => m.contextLength ?? 0));
     if (loadedContext) engine.knownContext = loadedContext;
-    return json({ ok: true, version: VERSION, ollama, warnings: engine.config.warnings, port: engine.port });
+    return json({ ok: true, version: VERSION, ollama: { ...ollama, url: engine.ollama.base, remote: engine.ollamaRemote }, warnings: engine.config.warnings, port: engine.port, viaTailnet: ctx.remote });
   });
 
   add('GET', '/hardware', () => json({ hardware: engine.hardware, advice: engine.hardware ? ollamaAdvice(engine.hardware) : null }));
@@ -110,7 +137,7 @@ export function routes(engine: Engine): { method: string; pattern: RegExp; keys:
 
   add('GET', '/models', async () => {
     const installed = await engine.installed(true);
-    const { models, errors } = await engine.gateway.list(engine.hardware, installed);
+    const { models, errors } = await engine.gateway.list(engine.localHardware, installed);
     return json({ models, errors, ollama: installed !== null, default: engine.store.setting('model.default', engine.config.models.default), vision: engine.config.models.vision, embeddings: engine.config.models.embeddings });
   });
 
@@ -327,7 +354,8 @@ export function routes(engine: Engine): { method: string; pattern: RegExp; keys:
     return json(engine.connectors.list().find((c) => c.id === p.id));
   });
 
-  add('GET', '/connectors/:id/sign-in', (_req, p) => json({ url: engine.connectors.signInUrl(p.id!) }));
+  // The service sends the browser back to 127.0.0.1, so signing in only works on this PC.
+  add('GET', '/connectors/:id/sign-in', (_req, p) => json({ url: engine.connectors.signInUrl(p.id!) }), { local: true });
 
   add('DELETE', '/connectors/:id', async (_req, p) => {
     if (!engine.connectors.get(p.id!)) throw notFound('That connector');
@@ -359,23 +387,30 @@ export function routes(engine: Engine): { method: string; pattern: RegExp; keys:
         return page('Not signed in', esc((e as Error).message), 400);
       }
     },
-    true,
+    { open: true },
   );
 
   /* ---------- keys and settings ---------- */
 
   // Keys normally reach the engine from the OS keychain through the desktop app. These routes let the app (and
   // development without the desktop shell) set them directly; a key is never sent back, only whether it is set.
-  add('GET', '/secrets', () => json({ set: engine.secrets.names().filter((n) => !n.endsWith(':oauth')) }));
+  // The desktop app keeps what is set here in the OS keychain (engine.persistSecret).
+  const secretName = (raw: string) => {
+    const name = decodeURIComponent(raw);
+    if (name === KEY_SECRET) throw new HttpError(400, 'Make a new access key in Settings instead.');
+    return name;
+  };
+  add('GET', '/secrets', () => json({ set: engine.secrets.names().filter((n) => !n.endsWith(':oauth') && n !== KEY_SECRET) }));
 
   add('PUT', '/secrets/:name', async (req, p) => {
+    const name = secretName(p.name!);
     const { value } = await body(req, z.object({ value: z.string().min(1).max(10000) }));
-    engine.secrets.set(decodeURIComponent(p.name!), value.trim());
+    engine.persistSecret(name, value.trim());
     return json({ ok: true });
   });
 
   add('DELETE', '/secrets/:name', (_req, p) => {
-    engine.secrets.set(decodeURIComponent(p.name!), null);
+    engine.persistSecret(secretName(p.name!), null);
     return json({ ok: true });
   });
 
@@ -385,14 +420,22 @@ export function routes(engine: Engine): { method: string; pattern: RegExp; keys:
     return json(out);
   });
 
-  add('PATCH', '/settings', async (req) => {
+  add('PATCH', '/settings', async (req, _p, _url, ctx) => {
     const b = await body(req, z.record(z.string(), z.unknown()));
+    const valid: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b)) {
       const schema = SETTINGS[k as keyof typeof SETTINGS];
       if (!schema) throw new HttpError(400, `There is no setting called ${k}.`);
+      if (ctx.remote && k.startsWith('remote.')) throw new HttpError(403, 'Change remote access on the PC running openbot.');
       const r = (schema as z.ZodType).safeParse(v);
       if (!r.success) throw new HttpError(400, `${k}: ${z.prettifyError(r.error)}`);
-      engine.store.setSetting(k, r.data);
+      valid.push([k, r.data]);
+    }
+    for (const [k, v] of valid) engine.store.setSetting(k, v);
+    if ('ollama.url' in b) engine.setOllamaUrl((b['ollama.url'] as string) || null);
+    if (valid.some(([k]) => k.startsWith('remote.')) && engine.remote) {
+      if (engine.store.setting('remote.enabled', false) && !engine.remote.key) engine.remote.newKey();
+      await engine.remote.apply();
     }
     return json({ ok: true });
   });
@@ -404,6 +447,36 @@ export function routes(engine: Engine): { method: string; pattern: RegExp; keys:
 
   add('GET', '/events', () => sse(eventStream((send) => engine.onEvent(send))));
 
+  /* ---------- Tailscale ---------- */
+
+  // Remote access: its status and the access key, shown only on this PC.
+  add('GET', '/remote', async () => json({ ...(await remote().settled()), key: remote().key }), { local: true });
+
+  add(
+    'POST',
+    '/remote/key',
+    async () => {
+      const key = remote().newKey();
+      return json({ ...(await remote().apply()), key });
+    },
+    { local: true },
+  );
+
+  add('GET', '/tailscale', async () => json(await engine.tailscale()));
+
+  // Ollama on the other devices of the tailnet, for running models on a PC with a bigger graphics card.
+  add('GET', '/tailscale/ollama', async () => {
+    const st = await engine.tailscale();
+    const found = st.running ? await findOllama(st.peers, engine.fetch) : [];
+    return json({ running: st.running, installed: st.installed, state: st.state, found });
+  });
+
+  add('POST', '/ollama/test', async (req) => {
+    const { url } = await body(req, z.object({ url: z.string().min(1).max(300) }));
+    if (!/^https?:\/\//.test(url)) throw new HttpError(400, 'Start the address with http:// (for example http://100.101.102.103:11434).');
+    return json(await testOllama(url, engine.fetch));
+  });
+
   return table;
 }
 
@@ -412,35 +485,68 @@ export interface ServeOptions {
   token: string;
   hostname?: string;
   origins?: string[];
+  /** The app's pages, served to other devices when remote access is on. */
+  web?: WebFiles | null;
+  /** Where remote access listens instead of this PC's Tailscale address (tests). */
+  remoteHostname?: string;
 }
 
-export function handler(engine: Engine, o: { token: string; origins?: string[] }): (req: Request) => Promise<Response> {
-  const table = routes(engine);
+export interface HandlerOptions {
+  /** The bearer token, or a function that reads it on each request (the remote access key can change). */
+  token: string | (() => string | null);
+  origins?: string[];
+  /** Answering another device on the tailnet: same-origin requests only, and no open or local routes. */
+  remote?: boolean;
+}
+
+/** Answers one API request. `path` replaces the URL's path (remote access serves the API under /api). */
+export type Api = (req: Request, path?: string) => Promise<Response>;
+
+const sameHost = (origin: string, url: URL) => {
+  try {
+    return new URL(origin).hostname === url.hostname;
+  } catch {
+    return false;
+  }
+};
+
+export function handler(engine: Engine, o: HandlerOptions, table: Route[] = routes(engine)): Api {
   const origins = o.origins ?? ORIGINS;
-  const expected = Buffer.from(`Bearer ${o.token}`);
-  const authorized = (req: Request, url: URL) => {
-    const given = Buffer.from(req.headers.get('authorization') ?? (url.pathname.startsWith('/files/') && url.searchParams.get('token') ? `Bearer ${url.searchParams.get('token')}` : ''));
+  // Pictures in a chat load by address (<img src>), so /files/ also takes the token in the query.
+  const authorized = (req: Request, url: URL, pathname: string) => {
+    const token = typeof o.token === 'string' ? o.token : o.token();
+    if (!token) return false;
+    const expected = Buffer.from(`Bearer ${token}`);
+    const given = Buffer.from(req.headers.get('authorization') ?? (pathname.startsWith('/files/') && url.searchParams.get('token') ? `Bearer ${url.searchParams.get('token')}` : ''));
     return given.length === expected.length && timingSafeEqual(given, expected);
   };
-  return async (req) => {
+  return async (req, path) => {
     const url = new URL(req.url);
+    const pathname = path ?? url.pathname;
     const origin = req.headers.get('origin');
-    const cors: Record<string, string> = origin && origins.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
-    if (origin && !cors['access-control-allow-origin']) return new Response('Origin not allowed', { status: 403 });
+    let cors: Record<string, string> = {};
+    if (o.remote) {
+      // The app's pages and the API share one address, so a browser's request has the page's own origin.
+      if (origin && !sameHost(origin, url)) return new Response('Origin not allowed', { status: 403 });
+    } else {
+      cors = origin && origins.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
+      if (origin && !cors['access-control-allow-origin']) return new Response('Origin not allowed', { status: 403 });
+    }
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' } });
     }
     let res: Response;
     try {
-      const route = table.find((r) => r.method === req.method && r.pattern.test(url.pathname));
+      const route = table.find((r) => r.method === req.method && r.pattern.test(pathname) && !(o.remote && r.open));
       if (!route) {
-        const known = table.some((r) => r.pattern.test(url.pathname));
+        const known = table.some((r) => r.pattern.test(pathname) && !(o.remote && r.open));
         throw new HttpError(known ? 405 : 404, known ? 'That method is not allowed here.' : 'There is nothing here.');
       }
-      if (!route.open && !authorized(req, url)) throw new HttpError(401, 'The token is missing or wrong.');
-      const m = route.pattern.exec(url.pathname)!;
+      if (!route.open && !authorized(req, url, pathname)) throw new HttpError(401, o.remote ? 'The access key is missing or wrong. Pair this device again from Settings on the PC running openbot.' : 'The token is missing or wrong.');
+      if (o.remote && route.local) throw new HttpError(403, 'This only works on the PC running openbot.');
+      const m = route.pattern.exec(pathname)!;
       const params = Object.fromEntries(route.keys.map((k, i) => [k, m[i + 1]!]));
-      res = await route.handler(req, params, url);
+      res = await route.handler(req, params, url, { remote: !!o.remote });
     } catch (e) {
       const status = e instanceof HttpError ? e.status : e instanceof BusyError ? 409 : e instanceof z.ZodError || e instanceof InputError ? 400 : 500;
       const message = e instanceof z.ZodError ? z.prettifyError(e) : (e as Error).message || String(e);
@@ -451,6 +557,11 @@ export function handler(engine: Engine, o: { token: string; origins?: string[] }
   };
 }
 
+/** Serves the API on this PC, and sets up remote access (engine.remote) to serve it over Tailscale when switched on. */
 export function serve(engine: Engine, o: ServeOptions) {
-  return Bun.serve({ port: o.port, hostname: o.hostname ?? '127.0.0.1', idleTimeout: 0, fetch: handler(engine, o) });
+  const table = routes(engine);
+  const local = handler(engine, o, table);
+  const overTailnet = handler(engine, { token: () => engine.secrets.get(KEY_SECRET), remote: true }, table);
+  engine.remote = new RemoteControl({ engine, api: (req, path) => overTailnet(req, path), web: o.web ?? null, hostname: o.remoteHostname });
+  return Bun.serve({ port: o.port, hostname: o.hostname ?? '127.0.0.1', idleTimeout: 0, fetch: (req) => local(req) });
 }
