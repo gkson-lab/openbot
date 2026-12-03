@@ -158,8 +158,48 @@ export interface Hardware {
 export interface Health {
   ok: boolean;
   version: string;
-  ollama: { reachable: boolean; version: string | null; warnings: string[]; loaded: { name: string; contextLength: number | null; sizeGb: number; onCard: number }[] };
+  ollama: {
+    reachable: boolean;
+    version: string | null;
+    warnings: string[];
+    loaded: { name: string; contextLength: number | null; sizeGb: number; onCard: number }[];
+    /** Where Ollama answers, and whether that is another PC. */
+    url: string;
+    remote: boolean;
+  };
   warnings: string[];
+  /** This device reaches openbot over Tailscale. */
+  viaTailnet: boolean;
+}
+
+/** Using openbot from other devices over Tailscale (GET /remote, on the PC running openbot only). */
+export interface RemoteStatus {
+  enabled: boolean;
+  listening: boolean;
+  port: number;
+  urls: string[];
+  pages: boolean;
+  hasKey: boolean;
+  error: string | null;
+  key: string | null;
+}
+
+export interface TailnetDevice {
+  name: string;
+  dns: string;
+  ips: string[];
+  os: string;
+  online: boolean;
+}
+
+export interface TailscaleStatus {
+  installed: boolean;
+  running: boolean;
+  state: string;
+  tailnet: string | null;
+  self: TailnetDevice | null;
+  peers: TailnetDevice[];
+  error?: string;
 }
 
 export type ConnectorStatus = 'off' | 'connecting' | 'ready' | 'needs-key' | 'needs-sign-in' | 'error';
@@ -229,6 +269,9 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system' | null;
   'motion.reduced': boolean | null;
   'secret.unlocked': boolean | null;
+  'ollama.url': string | null;
+  'remote.enabled': boolean | null;
+  'remote.port': number | null;
 }
 
 export interface EngineEvent {

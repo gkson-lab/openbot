@@ -1,7 +1,7 @@
 // The interface's shared state: one small store, read with useApp(selector) so a screen only redraws for what it uses.
 import { useSyncExternalStore } from 'react';
-import { api } from './api.ts';
-import type { Chat, Connector, Health, ModelList, Persona, Pull, Role, Settings, Think } from './types.ts';
+import { api, ApiError } from './api.ts';
+import type { Chat, Connector, Health, ModelList, Persona, Pull, RemoteStatus, Role, Settings, Think } from './types.ts';
 
 export type View = 'chat' | 'agents' | 'memory' | 'connectors' | 'models' | 'settings';
 
@@ -9,6 +9,15 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'error';
+  action?: { label: string; run: () => void };
+}
+
+export interface Confirm {
+  title: string;
+  text: string;
+  ok: string;
+  danger?: boolean;
+  resolve: (yes: boolean) => void;
 }
 
 export interface AppState {
@@ -26,13 +35,27 @@ export interface AppState {
   pulls: Record<string, Pull>;
   connectors: Connector[];
   toasts: Toast[];
+  confirm: Confirm | null;
+  /** Remote access over Tailscale; null until known, or on another device (where it can't be read). */
+  remote: RemoteStatus | null;
   /** What the next new chat starts with. */
   draft: { roleId: string; personaId: string | null; model: string | null; think: Think; deepSearch: boolean };
-  /** Text to put back in the composer after a send failed. */
-  restore: { text: string; files: File[] } | null;
 }
 
-const EMPTY_SETTINGS: Settings = { think: null, profanity: null, 'persona.custom': null, 'user.name': null, 'role.default': null, 'model.default': null, theme: null, 'motion.reduced': null, 'secret.unlocked': null };
+const EMPTY_SETTINGS: Settings = {
+  think: null,
+  profanity: null,
+  'persona.custom': null,
+  'user.name': null,
+  'role.default': null,
+  'model.default': null,
+  theme: null,
+  'motion.reduced': null,
+  'secret.unlocked': null,
+  'ollama.url': null,
+  'remote.enabled': null,
+  'remote.port': null,
+};
 
 let state: AppState = {
   engine: 'starting',
@@ -48,8 +71,9 @@ let state: AppState = {
   pulls: {},
   connectors: [],
   toasts: [],
+  confirm: null,
+  remote: null,
   draft: { roleId: 'openbot', personaId: null, model: null, think: 'off', deepSearch: false },
-  restore: null,
 };
 const listeners = new Set<() => void>();
 
@@ -68,12 +92,36 @@ export function useApp<T>(select: (s: AppState) => T): T {
 }
 
 let toastId = 0;
-export function toast(text: string, kind: Toast['kind'] = 'info'): void {
+export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action']): void {
   const id = ++toastId;
-  setState((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-  setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 7000 : 3500);
+  setState((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind, action }] }));
+  setTimeout(() => dismissToast(id), kind === 'error' || action ? 7000 : 3500);
 }
-export const fail = (e: unknown) => toast((e as Error).message || String(e), 'error');
+export const dismissToast = (id: number) => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+
+/** Shows an error. A request that couldn't reach the engine at all means the engine is gone. */
+export function fail(e: unknown): void {
+  if (e instanceof ApiError && e.status === 0 && state.engine === 'ready') {
+    setState({ engine: 'lost', engineError: e.message });
+    return;
+  }
+  toast((e as Error)?.message || String(e), 'error');
+}
+
+/** Asks a yes-or-no question in openbot's own dialog. */
+export function ask(o: Omit<Confirm, 'resolve'>): Promise<boolean> {
+  return new Promise((resolve) =>
+    setState({
+      confirm: {
+        ...o,
+        resolve: (yes) => {
+          setState({ confirm: null });
+          resolve(yes);
+        },
+      },
+    }),
+  );
+}
 
 /* ---------- loading from the engine ---------- */
 
@@ -82,6 +130,10 @@ export const refreshRoles = async () => setState({ roles: await api<Role[]>('/ro
 export const refreshModels = async () => setState({ models: await api<ModelList>('/models') });
 export const refreshHealth = async () => setState({ health: await api<Health>('/health') });
 export const refreshConnectors = async () => setState({ connectors: (await api<{ connectors: Connector[] }>('/connectors')).connectors });
+export async function refreshRemote(): Promise<void> {
+  if (state.health?.viaTailnet) return;
+  setState({ remote: await api<RemoteStatus>('/remote') });
+}
 export async function refreshSettings(): Promise<void> {
   const settings = await api<Settings>('/settings');
   setState((s) => ({ settings, draft: { ...s.draft, think: settings.think ?? s.draft.think, roleId: settings['role.default'] ?? s.draft.roleId } }));
@@ -99,17 +151,32 @@ export async function loadAll(): Promise<void> {
   }));
   // The slower ones fill in when they arrive.
   void refreshModels().catch(() => {});
-  void refreshHealth().catch(() => {});
+  void refreshHealth()
+    .then(() => refreshRemote())
+    .catch(() => {});
   void refreshConnectors().catch(() => {});
 }
 
-export async function saveSetting(key: keyof Settings, value: unknown): Promise<void> {
-  await api('/settings', { method: 'PATCH', json: { [key]: value } });
+export async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
+  const before = state.settings[key];
   setState((s) => ({ settings: { ...s.settings, [key]: value } }));
+  try {
+    await api('/settings', { method: 'PATCH', json: { [key]: value } });
+  } catch (e) {
+    setState((s) => ({ settings: { ...s.settings, [key]: before } }));
+    throw e;
+  }
 }
 
 export function openChat(id: string | null): void {
   setState({ view: 'chat', chatId: id });
 }
 
-export const roleById = (id: string | undefined) => state.roles.find((r) => r.id === id);
+export const roleById = (id: string | null | undefined) => state.roles.find((r) => r.id === id);
+
+/** Starts downloading an Ollama model; progress arrives as engine events. */
+export async function pullModel(ref: string): Promise<void> {
+  const name = ref.replace(/^ollama\//, '');
+  const p = await api<Pull>('/models/pull', { method: 'POST', json: { name } });
+  setState((s) => ({ pulls: { ...s.pulls, [p.name]: p } }));
+}
