@@ -1,8 +1,10 @@
 // Starts the engine. The desktop app runs it as a sidecar:
 //
-//   openbot-engine --port 0 --token <random> --data <app data folder>
+//   OPENBOT_TOKEN=<random> openbot-engine --port 0
 //
-// and talks to it over http://127.0.0.1:<port> with that token. The engine prints one line when it is ready:
+// and talks to it over http://127.0.0.1:<port> with that token. The token comes in the environment because any
+// account on the PC can read a program's arguments (--token works too, for development). The engine prints one line
+// when it is ready:
 //
 //   OPENBOT {"ready":true,"port":51234,"version":"0.1.0"}
 //
