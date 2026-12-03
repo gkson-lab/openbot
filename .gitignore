@@ -3,3 +3,8 @@ dist/
 .DS_Store
 .env
 .env.*
+
+# The engine compiled for the desktop app (bun scripts/sidecar.ts). Built in CI, never committed.
+app/src-tauri/binaries/
+# Rust build output
+target/
