@@ -4,6 +4,8 @@
 //   bun scripts/sidecar.ts            for this computer
 //   bun scripts/sidecar.ts --target bun-windows-x64   to cross-compile (see `bun build --help` for targets)
 //
+// Run by `tauri build` (its beforeBuildCommand), it builds for the platform Tauri is building for.
+//
 // Build the app first (npm run build in app/): its pages are packed into the binary as one file, web.pack, so remote
 // access over Tailscale can serve them to your other devices.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,8 +28,14 @@ function hostTarget(): string {
   return `bun-${os}-${arch}`;
 }
 
+/** The bun target for the platform `tauri build` is building for (it tells its build command in TAURI_ENV_TARGET_TRIPLE). */
+function tauriTarget(): string | undefined {
+  const triple = process.env.TAURI_ENV_TARGET_TRIPLE;
+  return triple ? Object.entries(TRIPLES).find(([, t]) => t === triple)?.[0] : undefined;
+}
+
 const i = process.argv.indexOf('--target');
-const target = i > 0 ? process.argv[i + 1]! : hostTarget();
+const target = i > 0 ? process.argv[i + 1]! : (tauriTarget() ?? hostTarget());
 const triple = TRIPLES[target];
 if (!triple) throw new Error(`Unknown target ${target}. Known: ${Object.keys(TRIPLES).join(', ')}`);
 

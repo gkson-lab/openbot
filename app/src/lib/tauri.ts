@@ -93,9 +93,6 @@ export async function saveText(name: string, text: string): Promise<boolean> {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return true;
   }
-  const { save } = await import('@tauri-apps/plugin-dialog');
-  const path = await save({ defaultPath: name });
-  if (!path) return false;
-  await invoke('write_text_file', { path, contents: text });
-  return true;
+  // The shell asks where to save and writes the file itself, so the pages can't write anywhere else.
+  return await invoke<boolean>('save_text', { name, contents: text });
 }
