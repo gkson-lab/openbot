@@ -90,6 +90,9 @@ mkdirSync(join(dataDir, 'config'), { recursive: true });
 const port = Number(arg('port') ?? (browser ? 4747 : 0));
 const given = arg('token') ?? process.env.OPENBOT_TOKEN;
 const token = given ?? randomBytes(24).toString('base64url');
+// The programs the engine starts (system tools, connectors, the shell tool) don't get it. This holds for
+// node:child_process, which the engine uses throughout; Bun.spawn would still pass the original environment.
+delete process.env.OPENBOT_TOKEN;
 
 const secrets = Secrets.fromEnv();
 if (browser) await keychain.load(secrets);
