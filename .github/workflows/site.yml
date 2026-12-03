@@ -1,5 +1,7 @@
-# Builds the website in site/ and publishes it to GitHub Pages.
-# Pull requests only build it. Pages must be set to "GitHub Actions" in the repository settings.
+# Checks that the website in site/ builds.
+# GitHub Pages serves the main branch as it is (Settings, Pages: deploy from a branch). The built site is kept in
+# docs/ and the top-level index.html forwards there. After changing the site, run `npm run pages` in site/ and commit
+# docs/ with the change.
 name: Site
 
 on:
@@ -32,21 +34,3 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm run build
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: site/dist
-
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

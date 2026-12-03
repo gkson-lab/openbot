@@ -11,6 +11,9 @@ openbot is a desktop chatbot that runs open models (Qwen3, gpt-oss and others) o
 | Folder | What it is |
 |---|---|
 | `site/` | The product website, built with Vite, TypeScript, three.js, GSAP and Lenis |
+| `docs/` | The built website, which GitHub Pages serves |
+| `engine/` | The engine the desktop app runs: models, agents, memory and tools (in progress) |
+| `config/` | Default settings: models, agents, personalities and connectors (in progress) |
 
 ## Planned for the app
 
@@ -27,7 +30,9 @@ npm install
 npm run dev
 ```
 
-`npm run build` type-checks the site and writes it to `site/dist`. On every push to `main`, the `Site` workflow publishes it to GitHub Pages.
+`npm run build` type-checks the site and writes it to `site/dist`.
+
+The site is live at https://gkson-lab.github.io/openbot/. GitHub Pages serves the `main` branch as it is, so the built site is kept in `docs/` and the top-level `index.html` forwards there. After changing the site, run `npm run pages` in `site/` and commit `docs/` with the change.
 
 ## Credits
 
