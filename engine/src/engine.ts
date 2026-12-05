@@ -1,4 +1,5 @@
 // The engine, put together: settings files, the database, models, agents, memory, tools, connectors and chats.
+import { OpenRouterSignIn } from './openrouter.ts';
 import { join } from 'node:path';
 import { Approvals } from './approvals.ts';
 import { Chats } from './chat.ts';
@@ -38,6 +39,8 @@ export interface EngineOptions {
   web?: Partial<WebDeps>;
   /** Replace asking the tailscale tool (tests). */
   tailscale?: () => Promise<TailscaleStatus>;
+  /** Point the OpenRouter sign-in elsewhere (tests). */
+  openrouter?: { authUrl?: string; keysUrl?: string };
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
@@ -48,6 +51,7 @@ export class Engine {
   readonly secrets: Secrets;
   readonly ollama: Ollama;
   readonly gateway: Gateway;
+  readonly openrouter: OpenRouterSignIn;
   readonly roles: Roles;
   readonly memory: Memory;
   readonly approvals = new Approvals();
@@ -79,6 +83,7 @@ export class Engine {
     const savedOllama = this.store.setting<string | null>('ollama.url', null);
     if (savedOllama) this.setOllamaUrl(savedOllama);
     this.gateway = new Gateway({ config: this.config, secrets: this.secrets, ollama: this.ollama, call: o.calls, fetch: o.fetch });
+    this.openrouter = new OpenRouterSignIn({ fetch: o.fetch, ...o.openrouter });
     this.roles = new Roles({ config: this.config, store: this.store });
     this.memory = new Memory({ store: this.store, embed: this.embed });
     this.web = { secrets: this.secrets, fetch: o.fetch, ...o.web };
@@ -109,6 +114,7 @@ export class Engine {
   }
 
   async start(): Promise<void> {
+    this.store.dropUnkeptComparisons();
     if (this.o.hardware === undefined) this.hardware = await detect().catch(() => null);
     this.connectors.start();
   }

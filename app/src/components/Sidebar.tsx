@@ -11,7 +11,7 @@ import { TailnetBadge } from './Tailnet.tsx';
 import { Glyph, type GlyphName } from './icons.tsx';
 import { IconButton, inputCls, Menu, MenuItem, Spinner } from './ui.tsx';
 
-export const OPENBOT_LOOK: Look = { body: '#16181d', eyes: '#8199ff', accent: '#4466ff', finish: 'gloss', gear: 'antenna' };
+export const OPENBOT_LOOK: Look = { body: '#1b1e22', eyes: '#47c7fc', accent: '#ff8000', finish: 'gloss', gear: 'antenna' };
 
 const SCREENS: { view: View; label: string; icon: GlyphName }[] = [
   { view: 'agents', label: 'Agents', icon: 'agents' },

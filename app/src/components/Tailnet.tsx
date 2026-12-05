@@ -68,7 +68,7 @@ export function TailnetBadge({ folded }: { folded: boolean }) {
       aria-label={`${label}. ${reasons.join(' ')}`}
       className={cx('flex items-center gap-3 rounded-full text-[13.5px] text-muted transition-colors hover:bg-surface-2/60 hover:text-ink', folded ? 'size-10 justify-center' : 'h-9 w-full px-3.5')}
     >
-      <span className="grid size-[17px] place-items-center text-accent-text">
+      <span className="grid size-[17px] place-items-center text-sky">
         <TailnetDots key={burst} size={folded ? 19 : 16} />
       </span>
       {!folded && <span className="flex-1 truncate text-left">{label}</span>}

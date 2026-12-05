@@ -115,7 +115,7 @@ function RemoteAccess() {
           }
         >
           <span className="inline-flex items-center gap-2">
-            <TailnetDots size={16} className="text-accent-text" /> Connected over Tailscale.
+            <TailnetDots size={16} className="text-sky" /> Connected over Tailscale.
           </span>
         </Notice>
       </Section>
@@ -220,7 +220,7 @@ function RemoteAccess() {
                       <QrCode text={pairUrl} />
                     ) : (
                       <div className="flex flex-col items-center gap-3 px-4 text-center">
-                        <TailnetDots key={burst} size={56} className="text-accent-text" />
+                        <TailnetDots key={burst} size={56} className="text-sky" />
                         <Button size="sm" onClick={() => setPairing(true)} disabled={!pairUrl}>
                           Show the pairing code
                         </Button>

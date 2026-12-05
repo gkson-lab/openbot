@@ -95,7 +95,7 @@ function Pairing({ onDone }: { onDone: () => void }) {
   return (
     <div className="grid h-screen place-items-center bg-bg px-6 text-ink">
       <div className="flex w-full max-w-[460px] flex-col items-center gap-5 text-center">
-        <TailnetDots size={44} className="text-accent-text" />
+        <TailnetDots size={44} className="text-sky" />
         <h1 className="display text-[clamp(44px,9vw,64px)]">{local ? 'Start openbot again' : 'Pair this device'}</h1>
         <p className="text-[15px] leading-relaxed text-muted">
           {local

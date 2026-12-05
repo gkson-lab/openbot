@@ -39,7 +39,7 @@ const GEAR = gear();
 
 export const ICONS = {
   chat: {
-    color: '#4466ff',
+    color: '#ff8000',
     body: <path d="M9 5h14a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-8l-6 5v-5.2A5 5 0 0 1 4 18v-8a5 5 0 0 1 5-5z" />,
     detail: (
       <g fill={W}>
@@ -295,7 +295,7 @@ export const ICONS = {
     ),
   },
   shield: {
-    color: '#4466ff',
+    color: '#ff8000',
     body: <path d="M16 3.5l10 4v7.5c0 6.3-4.2 10.6-10 13-5.8-2.4-10-6.7-10-13V7.5z" />,
     detail: <path d="M11.5 15.5l3.2 3.2 6-6.4" stroke="#fff" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />,
   },
