@@ -10,7 +10,22 @@ Direction from the owner:
 - Power tools: a command palette, shortcuts, pinned chats, search across chats, Markdown export, comparing models.
 - A standalone desktop app. The only browser use is opening openbot on your own phone or laptop over Tailscale.
 
-The website keeps its own blue for now.
+## The website
+
+The website (`site/`) uses three colors only: pitch black `#000`, white `#fff` and orange `#ff8000` (as text on black, `#ff8a1f`). No dark grays are used as surfaces. Cards are told apart by hairlines, not by lighter fills. Light sections are white with black text.
+
+It is built to be played with:
+- **Try it:** a copy of the chat with scripted answers, including agents, @ hand-offs, Think, DeepSearch and memory.
+- **Permissions:** a switchboard where Coder runs a task against your allow, ask and deny switches.
+- **Phone & other PCs:** flip the switch and pair a phone.
+- **Power tools:** a keyboard that lights up with the app's shortcuts.
+- **Site palette:** Ctrl K or / opens a command palette for the site itself.
+
+**BLUE secret:** ↑ ↑ ↑ ↓ ↓ ↓ B L U E adds a dog-ear to the bottom-right corner. Peel it and the page folds back to show a blueprint, drawn on purpose in drafting blue, white and cyan. Underneath:
+- the agents build openbot's layers with a crane;
+- they type code at their terminals;
+- a clickable plan explains each part of the app, and a message can be sent through it stop by stop;
+- spec notes cover the details.
 
 ## Decisions and reasons
 
