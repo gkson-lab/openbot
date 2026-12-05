@@ -275,9 +275,22 @@ export interface Settings {
   'remote.enabled': boolean | null;
   'remote.port': number | null;
   'checklist.dismissed': boolean | null;
+  'update.check': boolean | null;
 }
 
 export interface EngineEvent {
   type: string;
   [k: string]: any;
+}
+
+/** GET /update: whether a newer openbot is on GitHub. */
+export interface UpdateCheck {
+  mode: 'git' | 'download' | 'installer';
+  available: boolean;
+  current: string;
+  latest: string | null;
+  behind: number;
+  changes: string[];
+  url: string;
+  error?: string;
 }

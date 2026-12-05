@@ -10,6 +10,7 @@ import { BotFace } from './components/BotFace.tsx';
 import { ChatList } from './components/ChatList.tsx';
 import { ConnectSheet } from './components/ConnectSheet.tsx';
 import { Palette } from './components/Palette.tsx';
+import { UpdateDialog, useUpdateCheck } from './components/UpdateDialog.tsx';
 import { Rail } from './components/Rail.tsx';
 import { ShortcutsSheet } from './components/ShortcutsSheet.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
@@ -229,6 +230,7 @@ export function App() {
 
   useLook(loaded);
   useKeys();
+  useUpdateCheck();
 
   if (pair) return <Pairing onDone={() => void start()} />;
   if (!loaded) return <Splash error={error} onRetry={() => void start()} />;
@@ -294,6 +296,7 @@ function Workspace({ lost, onRestart, view }: { lost: boolean; onRestart: () => 
       <Palette />
       <ShortcutsSheet />
       <ConnectSheet />
+      <UpdateDialog />
       <Toasts />
       <ConfirmDialog />
     </div>

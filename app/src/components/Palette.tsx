@@ -7,6 +7,7 @@ import { keysFor } from '../lib/keys.ts';
 import { api } from '../lib/api.ts';
 import { fail, getState, openChat, openView, refreshChats, saveSetting, setState, useApp, type View } from '../lib/store.ts';
 import { Glyph, type GlyphName } from './icons.tsx';
+import { checkForUpdate } from './UpdateDialog.tsx';
 
 interface Command {
   id: string;
@@ -104,6 +105,7 @@ function useCommands(): Command[] {
         run: () => void saveSetting('theme', theme === 'light' ? 'dark' : 'light').catch(fail),
       },
       { id: 'list', group: 'Actions', label: 'Fold or show the chat list', icon: 'chats', keys: keysFor('list'), run: toggleList },
+      { id: 'update', group: 'Actions', label: 'Check for updates', icon: 'retry', run: () => void checkForUpdate(false) },
       { id: 'keys', group: 'Actions', label: 'Keyboard shortcuts', icon: 'keyboard', keys: keysFor('keys'), run: () => setState({ shortcuts: true }) },
     ];
     if (open) {

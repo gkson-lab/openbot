@@ -33,6 +33,16 @@ Your chats, memory and settings are kept in your user folder:
 
 Keys go in the system keychain.
 
+## Updates
+
+Each time openbot opens, it asks GitHub whether there's a newer openbot. If there is, it shows you what changed and asks whether to update. Your chats, memory, settings and keys aren't touched.
+
+- **A git clone** pulls the new commits with git, moving forward only. If you've edited openbot's files yourself, it won't update and tells you why, so nothing of yours is overwritten.
+- **A downloaded copy** (the ZIP from GitHub) downloads the newest source and unpacks it over itself.
+- **An installer build** opens the new release's page so you can download the installer.
+
+After an update, **Restart now** closes openbot and runs the start file again. The start file rebuilds the app in its own window and opens it. Turn the check off, or check by hand, under **Settings → Updates**. "Check for updates" is also in the command palette (Ctrl K).
+
 ## Use it from your phone, or run models on another PC
 
 openbot works over [Tailscale](https://tailscale.com), a private network between your own devices. It can open on your phone or laptop while it runs on your PC, and it can use the graphics card of another PC on your tailnet.

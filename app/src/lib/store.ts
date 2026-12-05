@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError } from './api.ts';
 import type { TurnView } from './turns.ts';
+import type { UpdateCheck } from './types.ts';
 import type { Chat, Connector, Health, ModelList, Persona, Pull, RemoteStatus, Role, Settings, Think } from './types.ts';
 
 export type View = 'chat' | 'compare' | 'agents' | 'memory' | 'connectors' | 'models' | 'remote' | 'settings';
@@ -54,6 +55,8 @@ export interface AppState {
   searchAt: number;
   /** The open comparison. */
   compareGroup: string | null;
+  /** A newer openbot on GitHub, shown in the update dialog while set. */
+  update: UpdateCheck | null;
   /** The open chat's turns, for the side panel and the shortcuts. */
   turns: TurnView[];
   /** What the next new chat starts with. */
@@ -74,6 +77,7 @@ const EMPTY_SETTINGS: Settings = {
   'remote.enabled': null,
   'remote.port': null,
   'checklist.dismissed': null,
+  'update.check': null,
 };
 
 let state: AppState = {
@@ -100,6 +104,7 @@ let state: AppState = {
   connect: null,
   searchAt: 0,
   compareGroup: null,
+  update: null,
   turns: [],
   draft: { roleId: 'openbot', personaId: null, model: null, think: 'off', deepSearch: false },
 };

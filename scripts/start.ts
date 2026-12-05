@@ -7,9 +7,12 @@
 //   3. Starts Ollama if it's installed but not running, or says where to get it.
 //   4. Opens openbot.
 //
+// After openbot updated itself from GitHub (engine/src/update.ts), it starts this script again and quits. A flag
+// file says so: the script waits a moment for the old window to close, then reinstalls and rebuilds everything.
+//
 // The installers (Releases on GitHub) need none of this.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -44,6 +47,16 @@ if (Bun.semver.order(Bun.version, '1.3.0') < 0) {
   run(['upgrade'], root, 'Updating Bun');
   const again = spawnSync(bun, [import.meta.path, ...process.argv.slice(2)], { stdio: 'inherit' });
   process.exit(again.status ?? 1);
+}
+
+// Just updated: let the old app finish quitting (on Windows its files stay locked until then), and redo every step.
+const updatedFlag = join(root, '.openbot-updated');
+const justUpdated = existsSync(updatedFlag);
+if (justUpdated) {
+  say('openbot was updated. Rebuilding it; this takes a few minutes.');
+  rmSync(updatedFlag, { force: true });
+  await Bun.sleep(2500);
+  for (const dir of [engineDir, appDir]) rmSync(join(dir, 'node_modules', '.openbot-installed'), { force: true });
 }
 
 /** Installs a folder's packages when they're missing or its package.json or lockfile changed since. */
@@ -103,7 +116,7 @@ const sources = Math.max(
   newest(join(engineDir, 'package.json')),
 );
 const built = newest(app);
-if (!built || sources > built) {
+if (!built || sources > built || justUpdated) {
   say(built ? 'openbot changed; rebuilding the desktop app...' : 'building the desktop app. The first time takes several minutes; later starts are quick.');
   if (linuxLibrariesMissing()) {
     say('The desktop app needs some system libraries first. Install them, then start openbot again:');

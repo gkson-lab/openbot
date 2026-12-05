@@ -6,6 +6,7 @@ import { fail, saveSetting, toast, useApp } from '../lib/store.ts';
 import { inTauri, openUrl, restartEngine } from '../lib/tauri.ts';
 import type { Settings, Think } from '../lib/types.ts';
 import { BotFace, PROTOTYPE } from '../components/BotFace.tsx';
+import { checkForUpdate } from '../components/UpdateDialog.tsx';
 import { Button, Field, inputCls, rowsCls, Screen, Section, Segmented, selectCls, Spinner, Switch, textareaCls } from '../components/ui.tsx';
 
 const REPO_URL = 'https://github.com/gkson-lab/openbot';
@@ -100,6 +101,7 @@ function UsageTable() {
 
 export function SettingsView() {
   const s = useApp((st) => st.settings);
+  const viaTailnet = useApp((st) => !!st.health?.viaTailnet);
   const roles = useApp((st) => st.roles);
   const version = useApp((st) => st.health?.version);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => void saveSetting(k, v).catch(fail);
@@ -175,6 +177,14 @@ export function SettingsView() {
               Source code
             </Button>
           </Row>
+          {!viaTailnet && (
+            <Row label="Updates" hint="When openbot opens, it looks on GitHub for a newer version and asks before updating.">
+              <Switch on={s['update.check'] !== false} onChange={(v) => set('update.check', v)} label="Check for updates when openbot opens" />
+              <Button size="sm" icon="retry" onClick={() => void checkForUpdate(false)}>
+                Check now
+              </Button>
+            </Row>
+          )}
           {inTauri && (
             <Row label="Restart the engine" hint="If answers stop or a connector hangs. Chats that are answering stop.">
               <Button

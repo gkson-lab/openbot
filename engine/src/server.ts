@@ -48,6 +48,8 @@ const SETTINGS = {
   'remote.port': z.number().int().min(1024).max(65535),
   // The first-run checklist on the empty chat screen was put away.
   'checklist.dismissed': z.boolean(),
+  // Look for a newer openbot on GitHub when the app opens.
+  'update.check': z.boolean(),
 } as const;
 
 /** Whether a request came from this PC or from another device on the tailnet. */
@@ -443,6 +445,32 @@ export function routes(engine: Engine): Route[] {
     if (b.save) engine.persistSecret(engine.config.provider(p.id!)!.key!, b.key);
     return json({ ok: true, models: models.slice(0, 200) });
   });
+
+  /* ---------- updates from GitHub ---------- */
+
+  // Only from this PC: updating replaces openbot's files and restarts it.
+  add('GET', '/update', async () => json(await engine.updater.check()), { local: true });
+  add(
+    'POST',
+    '/update/apply',
+    async () => {
+      try {
+        return json(await engine.updater.apply());
+      } catch (e) {
+        throw new HttpError(409, (e as Error).message);
+      }
+    },
+    { local: true },
+  );
+  add(
+    'POST',
+    '/update/restart',
+    () => {
+      engine.updater.restart();
+      return json({ ok: true });
+    },
+    { local: true },
+  );
 
   // OpenRouter sends the browser back to this PC, so signing in only works here.
   add(
