@@ -130,7 +130,7 @@ button:disabled {
 
   /* ---------- type ---------- */
 
-  /* The website's display cut: Bricolage, condensed and tight. */
+  /* The display cut, Bricolage condensed and tight: only for the greeting on an empty chat. */
   .display {
     font-family: var(--font-display);
     font-weight: 700;
@@ -143,12 +143,12 @@ button:disabled {
     font-weight: 300;
     color: var(--accent-text);
   }
+  /* Screen and section titles: Geist, semibold, a little tight. */
   .title {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     font-weight: 600;
-    font-variation-settings: 'opsz' 48, 'wdth' 90;
-    letter-spacing: -0.025em;
-    line-height: 1.1;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
   }
   /* Small mono labels, as on the website: "(07) Modes". */
   .label {

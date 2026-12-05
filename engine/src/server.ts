@@ -46,6 +46,8 @@ const SETTINGS = {
   'ollama.url': z.string().max(300).refine((v) => v === '' || /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(v), 'Use an address like http://100.101.102.103:11434'),
   'remote.enabled': z.boolean(),
   'remote.port': z.number().int().min(1024).max(65535),
+  // The first-run checklist on the empty chat screen was put away.
+  'checklist.dismissed': z.boolean(),
 } as const;
 
 /** Whether a request came from this PC or from another device on the tailnet. */

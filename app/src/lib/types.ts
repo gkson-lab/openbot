@@ -44,6 +44,8 @@ export interface Chat {
   system: string;
   created_at: string;
   updated_at: string;
+  pinned?: number;
+  compare?: string | null;
   running?: boolean;
 }
 
@@ -272,6 +274,7 @@ export interface Settings {
   'ollama.url': string | null;
   'remote.enabled': boolean | null;
   'remote.port': number | null;
+  'checklist.dismissed': boolean | null;
 }
 
 export interface EngineEvent {
